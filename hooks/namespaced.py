@@ -1,128 +1,60 @@
+"""Require a namespace on Kubernetes resources unless explicitly excluded."""
+
 import argparse
-import os
 import sys
-from typing import List
 
-import yaml
-
-
-def is_kubernetes_manifest(filename: str) -> List[dict]:
-    """is_kubernetes_manifest test if a file is a Kubernetes manifest by loading
-    the 'filename' is a valid yaml and has a the key 'apiVersion'. A file can
-    contain multiple yaml-files.
-
-    Args:
-        filename (str): path to the file to check
-
-    Returns:
-        List[dict]: List of loaded yaml files
-    """
-    try:
-        fname = os.path.expanduser(filename)
-
-        with open(file=fname, mode="r") as stream:
-            manifests = list(yaml.load_all(stream=stream,
-                                           Loader=yaml.SafeLoader))
-    except Exception as e:
-        return []
-    for manifest in manifests:
-        if not manifest.get("apiVersion"):
-            return []
-        return manifests
+from hooks.kubernetes import ManifestError, iter_resources, load_documents
 
 
-def kubernetes_manifest_has_namespace(manifest: dict) -> bool:
-    """kubernetes_manifest_has_namespace check if a dict has the key 'metadata.namespace'
+# These cluster-scoped resources do not require a namespace.
+DEFAULT_IGNORED_KINDS = (
+    "Namespace", "ClusterRole", "ClusterRoleBinding", "PersistentVolume",
+    "StorageClass", "IngressClass", "CustomResourceDefinition",
+)
 
-    Args:
-        manifest (dict): Kubernetes manifest (loaded as dict) to search for the key 'metadata.namespace'
 
-    Returns:
-        bool: True if 'metadata.namespace' was found, False if not
-    """
-    if not manifest.get("metadata"):
+def kubernetes_manifest_has_namespace(manifest):
+    """Return whether a resource declares a nonempty namespace."""
+    metadata = manifest.get("metadata")
+    if not isinstance(metadata, dict):
         return False
-
-    if not manifest["metadata"].get("namespace"):
-        return False
-
-    return True
+    namespace = metadata.get("namespace")
+    return isinstance(namespace, str) and bool(namespace.strip())
 
 
-def is_ignored_kubernetes_kind(manifest: dict, ignored_kinds: List[str] = []) -> bool:
-    """is_ignored_kubernetes_kind check if a dict has a key which is in a list of kinds
-    who shouldn't be checked
-
-    Args:
-        manifest (dict): Kubernetes manifest (loaded as dict) to check if the key 'kind' is in the 'ignored_kinds' list
-        ignored_kinds (List[str], optional): list of kinds to be skip. Defaults to [].
-
-    Returns:
-        bool: True if 'kind' is in the 'ignored_kinds' list, False if not
-    """
-
-    if not ignored_kinds:
-        return False
-
-    kind = manifest.get("kind", "invalid_value").lower()
-
-    if kind in ignored_kinds:
-        return True
-
-    if kind == "kustomization" and "kustomize.config.k8s.io" in manifest.get("apiVersion"):
-        return True
-
-    return False
+def is_ignored_kubernetes_kind(manifest, ignored_kinds):
+    """Skip configured kinds and local Kustomize configuration objects."""
+    kind = manifest["kind"].lower()
+    api_group = manifest["apiVersion"].partition("/")[0]
+    return kind in ignored_kinds or (
+        kind == "kustomization" and api_group == "kustomize.config.k8s.io"
+    )
 
 
-def main(argv: List = None):
-    parser = argparse.ArgumentParser(
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="""
-Check if 'filenames' are Kubernetes manifests and have the key 'metadata.namespace'.
-Kinds passed with '--ignore-kind' will not be checked.
-""")
-
-    parser.add_argument('filenames',
-                        nargs='+',
-                        help='filenames to check')
-    parser.add_argument('--ignore-kind', '-i',
-                        action='extend',
-                        default=["Namespace",
-                                 "ClusterRole",
-                                 "ClusterRoleBinding",
-                                 "PersistentVolume",
-                                 "StorageClass",
-                                 "IngressClass",
-                                 "CustomResourceDefinition"
-                                 ],
-                        dest="ignored_kinds",
-                        help="kind to ignore (case insensitive). defaults to %(default)s",
-                        nargs=1,
-                        metavar="Kind")
+def main(argv=None):
+    """Check every Kubernetes resource in the supplied YAML files."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("filenames", nargs="*")
+    parser.add_argument(
+        "--ignore-kind", "-i", action="append", default=[], metavar="KIND",
+        help="additional kind to ignore (case insensitive; repeatable)",
+    )
     args = parser.parse_args(argv)
-
-    ignored_kinds = [k.lower() for k in args.ignored_kinds]
-
-    return_code = 0
-    for fname in args.filenames:
-        manifests = is_kubernetes_manifest(filename=fname)
-
-        for manifest in manifests:
-            if not manifest:
-                continue
-
-            if is_ignored_kubernetes_kind(manifest=manifest,
-                                          ignored_kinds=ignored_kinds):
-                continue
-
-            if not kubernetes_manifest_has_namespace(manifest=manifest):
-                print(f"Kubernetes manifest missing namespace: {fname}")
-                return_code = 1
-                continue
-
-    return return_code
+    ignored = {kind.lower() for kind in (*DEFAULT_IGNORED_KINDS, *args.ignore_kind)}
+    result = 0
+    for filename in args.filenames:
+        try:
+            for location, manifest in iter_resources(load_documents(filename)):
+                if is_ignored_kubernetes_kind(manifest, ignored):
+                    continue
+                if not kubernetes_manifest_has_namespace(manifest):
+                    print(f"{filename}: {location}: {manifest['kind']} missing namespace")
+                    result = 1
+        except ManifestError as error:
+            print(f"{filename}: {error}", file=sys.stderr)
+            result = 1
+    return result
 
 
-if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+if __name__ == "__main__":
+    sys.exit(main())

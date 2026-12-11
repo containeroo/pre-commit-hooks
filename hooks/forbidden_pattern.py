@@ -1,66 +1,53 @@
+"""Reject text files containing configured regular expressions."""
+
 import argparse
 import os
-import sys
-from typing import List
+from pathlib import Path
 import re
+import sys
 
-def has_forbidden_pattern(filename: str, patterns: List[re.Pattern] = []) -> List[str]:
-    """has_forbidden_pattern checks if a file has forbidden words (regex pattern) inside
 
-    Args:
-        filename (str): path to file
-        patterns (List[re.Pattern], optional): list of patterns. Defaults to [].
-
-    Returns:
-        List[str]: list with forbidden patterns found
-    """
-    try:
-        forbidden_patterns = []
-        fname = os.path.expanduser(filename)
-        with open(file=fname, mode="r") as stream:
-            content = stream.read()
-            for pattern in patterns:
-              found = pattern.findall(content)
-              if found:
-                  forbidden_patterns.append(pattern.pattern)
-        return forbidden_patterns
-
-    except Exception as e:
+def has_forbidden_pattern(filename, patterns=()):
+    """Return matching expressions without returning matched file contents."""
+    content = Path(filename).expanduser().read_bytes()
+    if b"\0" in content:
         return []
+    text = content.decode("utf-8-sig")
+    return [pattern.pattern for pattern in patterns if pattern.search(text)]
 
 
-def main(argv: List = None):
-    parser = argparse.ArgumentParser(
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="""
-Check if 'filenames' contains forbidden patterns
-""")
-
-    parser.add_argument('filenames',
-                        nargs='+',
-                        help='filenames to check')
-    parser.add_argument('--forbidden-pattern', '-f',
-                        action='extend',
-                        dest="forbidden_pattern",
-                        help="word that is forbidden (will be compiled as regex)",
-                        nargs=1,
-                        metavar="Word")
+def main(argv=None):
+    """Validate arguments and scan the supplied text files."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("filenames", nargs="*")
+    parser.add_argument(
+        "--forbidden-pattern", "-f", action="append", required=True,
+        metavar="PATTERN", help="case-insensitive regex (repeatable; expands environment variables)",
+    )
     args = parser.parse_args(argv)
+    patterns = []
+    for index, pattern in enumerate(args.forbidden_pattern, 1):
+        expanded = os.path.expandvars(pattern)
+        if not expanded:
+            parser.error(f"pattern {index} must not be empty")
+        try:
+            patterns.append(re.compile(expanded, re.IGNORECASE))
+        except re.error:
+            parser.error(f"pattern {index} is not a valid regular expression")
 
-    patterns = [re.compile(os.path.expandvars(w), re.IGNORECASE) for w in args.forbidden_pattern if w]
+    result = 0
+    for filename in args.filenames:
+        try:
+            matches = has_forbidden_pattern(filename, patterns)
+        except (OSError, UnicodeError):
+            print(f"{filename}: unable to read UTF-8 text", file=sys.stderr)
+            result = 1
+            continue
+        if matches:
+            print(f"{filename}: matches {len(matches)} forbidden pattern(s)")
+            result = 1
+    return result
 
-    return_code = 0
-    for fname in args.filenames:
-      forbidden_patterns = has_forbidden_pattern(filename=fname, patterns=patterns)
-      if forbidden_patterns:
-          print("File has forbidden pattern{PLURAL} ({PATTERN}): {FILE}".format(PLURAL="s" if len(forbidden_patterns) > 1 else "",
-                                                                                PATTERN=", ".join(forbidden_patterns),
-                                                                                FILE=fname))
-          return_code = 1
-          continue
 
-    return return_code
-
-
-if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,13 +1,13 @@
 ---
 - id: namespaced
-  name: Check for Kubernetes manifest without namespace
-  description: Forbid Kubernetes manifest without namespace to be commited
+  name: Check Kubernetes resource namespaces
+  description: Require a namespace on Kubernetes resources unless excluded
   entry: namespaced
   language: python
-  files: ((^|/)*.(ya?ml)$)
+  types: [yaml]
 - id: forbidden_pattern
-  name: Check if file contains forbidden patterns
-  description: Forbid files with forbidden patterns to be commited
+  name: Check for forbidden patterns
+  description: Reject text files containing configured regular expressions
   entry: forbidden_pattern
   language: python
-  files: (.*)
+  types: [text]
