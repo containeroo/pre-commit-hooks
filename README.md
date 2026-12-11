@@ -45,3 +45,7 @@ Replace the archived `sops-pre-commit` dependency with this hook. No additional 
 make install
 make test
 ```
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
