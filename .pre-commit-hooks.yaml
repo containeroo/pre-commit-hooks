@@ -11,3 +11,9 @@
   entry: forbidden_pattern
   language: python
   types: [text]
+- id: forbid-secrets
+  name: Check for unencrypted Kubernetes Secrets
+  description: Require SOPS encryption of Kubernetes Secret values
+  entry: forbid_secrets
+  language: python
+  types: [yaml]

@@ -55,3 +55,7 @@ class KubernetesTest(unittest.TestCase):
     def test_duplicate_keys_in_merge_source(self):
         with self.assertRaises(ManifestError):
             self.load("base: &base {value: one, value: two}\nmetadata: {<<: *base}\n")
+
+    def test_list_inherits_outer_sops_metadata(self):
+        resources = list(iter_resources(self.load("apiVersion: v1\nkind: List\nsops: {version: 3.9.0}\nitems:\n  - apiVersion: v1\n    kind: Secret\n")))
+        self.assertEqual(resources[0][1]["sops"], {"version": "3.9.0"})

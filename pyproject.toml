@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pre-commit-hooks"
-version = "0.0.12"
+version = "0.1.0"
 description = "Pre-commit hooks for Kubernetes manifests and text files"
 requires-python = ">=3.10"
 dependencies = ["PyYAML>=6.0,<7"]
@@ -17,6 +17,7 @@ Repository = "https://github.com/containeroo/pre-commit-hooks"
 [project.scripts]
 namespaced = "hooks.namespaced:main"
 forbidden_pattern = "hooks.forbidden_pattern:main"
+forbid_secrets = "hooks.forbid_secrets:main"
 
 [tool.setuptools]
 packages = ["hooks"]

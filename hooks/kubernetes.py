@@ -77,11 +77,13 @@ def iter_resources(documents):
             raise ManifestError(f"document {index}: Kubernetes List nested too deeply") from None
 
 
-def _iter_resource(document, location, ancestors):
-    """Traverse core Lists while rejecting invalid items and recursive aliases."""
+def _iter_resource(document, location, ancestors, inherited_sops=None):
+    """Traverse core Lists, retaining outer SOPS metadata for their items."""
     if not is_kubernetes_manifest(document):
         return
     if document["apiVersion"] != "v1" or document["kind"] not in {"List", "SecretList"}:
+        if inherited_sops is not None and "sops" not in document:
+            document = {**document, "sops": inherited_sops}
         yield location, document
         return
 
@@ -91,6 +93,7 @@ def _iter_resource(document, location, ancestors):
     if not isinstance(items, list):
         raise ManifestError(f"{location}: Kubernetes List items must be a sequence")
     ancestors = ancestors | {id(document)}
+    inherited_sops = document.get("sops", inherited_sops)
     for index, item in enumerate(items):
         item_location = f"{location}, items[{index}]"
         if not isinstance(item, dict) or id(item) in ancestors:
@@ -101,4 +104,4 @@ def _iter_resource(document, location, ancestors):
             item = {"apiVersion": "v1", "kind": "Secret", **item}
         if not is_kubernetes_manifest(item):
             raise ManifestError(f"{item_location}: invalid Kubernetes List item")
-        yield from _iter_resource(item, item_location, ancestors)
+        yield from _iter_resource(item, item_location, ancestors, inherited_sops)
